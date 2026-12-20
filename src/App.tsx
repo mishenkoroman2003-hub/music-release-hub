@@ -64,14 +64,23 @@ export default function App() {
     if (error) alert(error.message)
   }
 
-  async function signUp() {
-    const { error } = await supabase.auth.signUp({
-      email,
-      password
-    })
-    if (error) alert(error.message)
-    else alert('Регистрация отправлена. Проверь почту, если требуется подтверждение.')
+  
+async function signUp() {
+  console.log('SIGNUP START', email)
+
+  const result = await supabase.auth.signUp({
+    email: email.trim(),
+    password
+  })
+
+  console.log('SIGNUP RESULT', result)
+
+  if (result.error) {
+    alert(result.error.message)
+  } else {
+    alert('Регистрация отправлена. Проверь почту.')
   }
+}
 
   async function signOut() {
     await supabase.auth.signOut()
