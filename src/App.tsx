@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { supabase } from './supabase'
 import {
   Music, Upload, Disc3, BarChart3, User,
   Plus, ChevronRight, X, FileAudio
@@ -37,6 +38,44 @@ const newTrack = (): Track => ({
 })
 
 export default function App() {
+    const [session, setSession] = useState<any>(null)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [authLoading, setAuthLoading] = useState(true)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session)
+      setAuthLoading(false)
+    })
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => setSession(session)
+    )
+
+    return () => listener.subscription.unsubscribe()
+  }, [])
+
+  async function signIn() {
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password
+    })
+    if (error) alert(error.message)
+  }
+
+  async function signUp() {
+    const { error } = await supabase.auth.signUp({
+      email,
+      password
+    })
+    if (error) alert(error.message)
+    else alert('Регистрация отправлена. Проверь почту, если требуется подтверждение.')
+  }
+
+  async function signOut() {
+    await supabase.auth.signOut()
+  }
   const [tab, setTab] = useState('Главная')
   const [releases, setReleases] = useState<Release[]>([])
   const [showForm, setShowForm] = useState(false)
@@ -112,7 +151,44 @@ export default function App() {
     setTab('Релизы')
   }
 
-  return (
+    if (authLoading) {
+    return <div className="app">Загрузка...</div>
+  }
+
+  if (!session) {
+    return (
+      <div className="app">
+        <main className="form">
+          <h1>WAVE DISTRIBUTION</h1>
+          <p>Вход в кабинет артиста</p>
+
+          <label>Email</label>
+          <input
+            type="email"
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            placeholder="Твоя почта"
+          />
+
+          <label>Пароль</label>
+          <input
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            placeholder="Пароль"
+          />
+
+          <button className="primary" onClick={signIn}>
+            Войти
+          </button>
+
+          <button className="secondary" onClick={signUp}>
+            Зарегистрироваться
+          </button>
+        </main>
+      </div>
+    )
+  }return (
     <div className="app">
       <header className="top">
         <div className="brand">
