@@ -17,6 +17,7 @@ type Track = {
 }
 
 type Release = {
+  id?: string
   title: string
   artist: string
   type: string
@@ -26,6 +27,7 @@ type Release = {
   coverName: string
   tracks: Track[]
   status: string
+  adminNote?: string | null
 }
 
 const newTrack = (): Track => ({
@@ -44,6 +46,9 @@ export default function App() {
   const [password, setPassword] = useState('')
   const [authLoading, setAuthLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [role, setRole] = useState<'artist' | 'admin'>('artist')
+  const [adminReleases, setAdminReleases] = useState<any[]>([])
+  const [adminLoading, setAdminLoading] = useState(false)
 
   const [tab, setTab] = useState('Главная')
   const [releases, setReleases] = useState<Release[]>([])
@@ -74,10 +79,16 @@ export default function App() {
   useEffect(() => {
     if (!session) {
       setReleases([])
+      setAdminReleases([])
+      setRole('artist')
       return
     }
 
     async function loadReleases() {
+      const { data: profile } = await supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle()
+      const currentRole = profile?.role === 'admin' ? 'admin' : 'artist'
+      setRole(currentRole)
+
       const { data, error } = await supabase
         .from('releases')
         .select('*, tracks(*)')
@@ -90,6 +101,7 @@ export default function App() {
       }
 
       const loadedReleases: Release[] = (data || []).map((release: any) => ({
+        id: release.id,
         title: release.title,
         artist: release.artist,
         type: release.release_type,
@@ -98,6 +110,7 @@ export default function App() {
         date: release.release_date || '',
         coverName: release.cover_path || '',
         status: release.status,
+        adminNote: release.admin_note || null,
         tracks: (release.tracks || []).map((track: any) => ({
           title: track.title,
           artist: track.artist || '',
@@ -110,6 +123,17 @@ export default function App() {
       }))
 
       setReleases(loadedReleases)
+
+      if (currentRole === 'admin') {
+        setAdminLoading(true)
+        const { data: allReleases, error: adminError } = await supabase
+          .from('releases')
+          .select('id, title, artist, status, admin_note, created_at, tracks(id)')
+          .order('created_at', { ascending: false })
+        if (adminError) alert('Ошибка панели менеджера: ' + adminError.message)
+        else setAdminReleases(allReleases || [])
+        setAdminLoading(false)
+      }
     }
 
     loadReleases()
@@ -152,6 +176,7 @@ export default function App() {
     { name: 'Главная', icon: BarChart3 },
     { name: 'Релизы', icon: Disc3 },
     { name: 'Загрузка', icon: Upload },
+    ...(role === 'admin' ? [{ name: 'Менеджер', icon: User }] : []),
     { name: 'Профиль', icon: User },
   ]
 
@@ -201,6 +226,11 @@ export default function App() {
       return
     }
 
+    if (cover.size > 10 * 1024 * 1024) {
+      alert('Размер обложки не должен превышать 10 МБ')
+      return
+    }
+
     if (tracks.length === 0 || tracks.some(track => !track.title.trim() || !track.audio)) {
       alert('У каждого трека должны быть название и аудиофайл')
       return
@@ -210,6 +240,10 @@ export default function App() {
       const fileName = track.audio!.name.toLowerCase()
       if (!fileName.endsWith('.wav') && !fileName.endsWith('.flac')) {
         alert('Аудиофайл каждого трека должен быть в формате WAV или FLAC')
+        return
+      }
+      if (track.audio!.size > 50 * 1024 * 1024) {
+        alert('Размер каждого аудиофайла не должен превышать 50 МБ')
         return
       }
     }
@@ -320,6 +354,7 @@ export default function App() {
       // 5. Обновляем интерфейс
       setReleases(current => [
         {
+          id: savedRelease.id,
           title,
           artist,
           type,
@@ -328,7 +363,8 @@ export default function App() {
           date,
           coverName: coverPath,
           tracks,
-          status: 'Черновик'
+          status: 'Черновик',
+          adminNote: null
         },
         ...current
       ])
@@ -430,7 +466,7 @@ export default function App() {
               </div>
               <div className="stat">
                 <span>На проверке</span>
-                <strong>0</strong>
+                <strong>{releases.filter(item => item.status === 'На проверке').length}</strong>
                 <small>Ожидают проверки</small>
               </div>
             </div>
@@ -490,7 +526,17 @@ export default function App() {
                   <small>{release.artist} · {release.type}</small>
                   <small>{release.tracks.length} тр. · {release.genre || 'Жанр не указан'}</small>
                 </div>
-                <span className="draft">{release.status}</span>
+                <div className="release-actions">
+                  <span className="draft">{release.status}</span>
+                  {release.adminNote && <small className="artist-note">Комментарий менеджера: {release.adminNote}</small>}
+                  {release.id && ['Черновик', 'Нужны исправления'].includes(release.status) && (
+                    <button className="mini-action" onClick={async () => {
+                      const { error } = await supabase.from('releases').update({ status: 'На проверке', admin_note: null }).eq('id', release.id).eq('user_id', session.user.id)
+                      if (error) alert('Не удалось отправить релиз: ' + error.message)
+                      else { setReleases(items => items.map(item => item.id === release.id ? { ...item, status: 'На проверке', adminNote: null } : item)); alert('Релиз отправлен менеджеру на проверку.') }
+                    }}>Отправить на проверку</button>
+                  )}
+                </div>
               </div>
             ))}
 
@@ -678,14 +724,47 @@ export default function App() {
           </section>
         )}
 
+        {tab === 'Менеджер' && role === 'admin' && (
+          <section>
+            <span className="eyebrow">WAVE DISTRIBUTION • ADMIN</span>
+            <h1>Панель менеджера</h1>
+            <p className="muted">Проверка релизов артистов и управление статусами.</p>
+            {adminLoading ? <p>Загрузка заявок...</p> : adminReleases.length === 0 ? (
+              <div className="empty"><Disc3 size={32} /><b>Заявок пока нет</b><p>Здесь появятся релизы, отправленные артистами.</p></div>
+            ) : adminReleases.map((item) => (
+              <div className="admin-release" key={item.id}>
+                <div className="section-title"><b>{item.title}</b><span className="draft">{item.status}</span></div>
+                <p>{item.artist} · {(item.tracks || []).length} тр.</p>
+                {item.admin_note && <p className="admin-note">Комментарий: {item.admin_note}</p>}
+                {item.status === 'На проверке' && (
+                  <div className="admin-actions">
+                    <button className="mini-action" onClick={async () => {
+                      const { error } = await supabase.from('releases').update({ status: 'Одобрен', admin_note: null }).eq('id', item.id)
+                      if (error) alert('Ошибка: ' + error.message)
+                      else setAdminReleases(rows => rows.map(row => row.id === item.id ? { ...row, status: 'Одобрен', admin_note: null } : row))
+                    }}>Одобрить</button>
+                    <button className="mini-action danger" onClick={async () => {
+                      const note = window.prompt('Что нужно исправить артисту?')
+                      if (note === null) return
+                      const { error } = await supabase.from('releases').update({ status: 'Нужны исправления', admin_note: note }).eq('id', item.id)
+                      if (error) alert('Ошибка: ' + error.message)
+                      else setAdminReleases(rows => rows.map(row => row.id === item.id ? { ...row, status: 'Нужны исправления', admin_note: note } : row))
+                    }}>Запросить исправления</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+
         {tab === 'Профиль' && (
           <section>
             <span className="eyebrow">АККАУНТ</span>
             <h1>Профиль артиста</h1>
             <div className="profile-card">
               <div className="avatar large">A</div>
-              <b>Мой профиль</b>
-              <p className="muted">Настрой данные артиста и информацию о себе.</p>
+              <b>{session.user.email}</b>
+              <p className="muted">{role === 'admin' ? 'Роль: менеджер' : 'Роль: артист'}</p>
               <button className="secondary" onClick={signOut}>
                 Выйти из аккаунта
               </button>
