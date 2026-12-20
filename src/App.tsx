@@ -48,6 +48,46 @@ export default function App() {
       setSession(data.session)
       setAuthLoading(false)
     })
+    useEffect(() => {
+  if (!session) return
+
+  async function loadReleases() {
+    const { data, error } = await supabase
+      .from('releases')
+      .select('*, tracks(*)')
+      .eq('user_id', session.user.id)
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      alert('Ошибка загрузки релизов: ' + error.message)
+      return
+    }
+
+    const loadedReleases: Release[] = (data || []).map((release: any) => ({
+      title: release.title,
+      artist: release.artist,
+      type: release.release_type,
+      genre: release.genre || '',
+      language: release.language || '',
+      date: release.release_date || '',
+      coverName: release.cover_path || '',
+      status: release.status,
+      tracks: (release.tracks || []).map((track: any) => ({
+        title: track.title,
+        artist: track.artist || '',
+        authors: track.lyricists || '',
+        composer: track.composer || '',
+        version: track.version || 'Clean',
+        isrc: track.isrc || '',
+        audio: null
+      }))
+    }))
+
+    setReleases(loadedReleases)
+  }
+
+  loadReleases()
+}, [session])
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => setSession(session)
