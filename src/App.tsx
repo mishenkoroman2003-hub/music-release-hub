@@ -133,41 +133,84 @@ async function signUp() {
     setTracks([newTrack()])
   }
 
-  function addRelease() {
-    if (!title.trim() || !artist.trim()) {
-      alert('Заполни название релиза и имя артиста')
-      return
-    }
-
-    if (!cover) {
-      alert('Добавь обложку релиза')
-      return
-    }
-
-    if (tracks.some(track => !track.title.trim() || !track.audio)) {
-      alert('У каждого трека должны быть название и аудиофайл')
-      return
-    }
-
-    setReleases(current => [
-      ...current,
-      {
-        title,
-        artist,
-        type,
-        genre,
-        language,
-        date,
-        coverName: cover.name,
-        tracks,
-        status: 'Черновик'
-      }
-    ])
-
-    resetForm()
-    setShowForm(false)
-    setTab('Релизы')
+  async function addRelease() {
+  if (!title.trim() || !artist.trim()) {
+    alert('Заполни название релиза и имя артиста')
+    return
   }
+
+  if (!cover) {
+    alert('Добавь обложку релиза')
+    return
+  }
+
+  if (tracks.some(track => !track.title.trim() || !track.audio)) {
+    alert('У каждого трека должны быть название и аудиофайл')
+    return
+  }
+
+  const { data: savedRelease, error: releaseError } = await supabase
+    .from('releases')
+    .insert({
+      user_id: session.user.id,
+      title,
+      artist,
+      release_type: type,
+      genre,
+      language,
+      release_date: date || null,
+      status: 'Черновик'
+    })
+    .select()
+    .single()
+
+  if (releaseError) {
+    alert('Ошибка сохранения релиза: ' + releaseError.message)
+    return
+  }
+
+  const trackRows = tracks.map((track, index) => ({
+    release_id: savedRelease.id,
+    track_number: index + 1,
+    title: track.title,
+    artist: track.artist,
+    lyricists: track.authors,
+    composer: track.composer,
+    version: track.version,
+    isrc: track.isrc || null
+  }))
+
+  const { error: tracksError } = await supabase
+    .from('tracks')
+    .insert(trackRows)
+
+  if (tracksError) {
+    await supabase.from('releases').delete().eq('id', savedRelease.id)
+    alert('Ошибка сохранения треков: ' + tracksError.message)
+    return
+  }
+
+  setReleases(current => [
+    ...current,
+    {
+      title,
+      artist,
+      type,
+      genre,
+      language,
+      date,
+      coverName: cover.name,
+      tracks,
+      status: 'Черновик'
+    }
+  ])
+
+  resetForm()
+  setShowForm(false)
+  setTab('Релизы')
+
+  alert('Релиз и треки сохранены в базе данных!')
+}
 
     if (authLoading) {
     return <div className="app">Загрузка...</div>
