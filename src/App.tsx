@@ -201,35 +201,76 @@ export default function App() {
       return
     }
 
-    if (tracks.some(track => !track.title.trim() || !track.audio)) {
+    if (tracks.length === 0 || tracks.some(track => !track.title.trim() || !track.audio)) {
       alert('У каждого трека должны быть название и аудиофайл')
       return
     }
 
+    for (const track of tracks) {
+      const fileName = track.audio!.name.toLowerCase()
+      if (!fileName.endsWith('.wav') && !fileName.endsWith('.flac')) {
+        alert('Аудиофайл каждого трека должен быть в формате WAV или FLAC')
+        return
+      }
+    }
+
     setSaving(true)
 
-    let uploadedCoverPath: string | null = null
+    const uploadedPaths: string[] = []
 
     try {
-      const extension = cover.type === 'image/png' ? 'png' : 'jpg'
-
+      // 1. Загружаем обложку
+      const coverExtension = cover.type === 'image/png' ? 'png' : 'jpg'
       const coverPath =
-        `${session.user.id}/covers/cover-${Date.now()}.${extension}`
+        `${session.user.id}/covers/cover-${Date.now()}.${coverExtension}`
 
-      const { error: uploadError } = await supabase.storage
+      const { error: coverError } = await supabase.storage
         .from('release-files')
         .upload(coverPath, cover, {
           contentType: cover.type,
           upsert: false
         })
 
-      if (uploadError) {
-        alert('Ошибка загрузки обложки: ' + uploadError.message)
-        return
+      if (coverError) {
+        throw new Error('Ошибка загрузки обложки: ' + coverError.message)
       }
 
-      uploadedCoverPath = coverPath
+      uploadedPaths.push(coverPath)
 
+      // 2. Загружаем аудиофайлы всех треков
+      const audioPaths: string[] = []
+
+      for (let index = 0; index < tracks.length; index++) {
+        const audioFile = tracks[index].audio!
+        const extension = audioFile.name.toLowerCase().endsWith('.flac')
+          ? 'flac'
+          : 'wav'
+
+        const audioPath =
+          `${session.user.id}/audio/${Date.now()}-${index + 1}-${Math.random().toString(36).slice(2)}.${extension}`
+
+        const contentType = extension === 'flac'
+          ? 'audio/flac'
+          : 'audio/wav'
+
+        const { error: audioError } = await supabase.storage
+          .from('release-files')
+          .upload(audioPath, audioFile, {
+            contentType: audioFile.type || contentType,
+            upsert: false
+          })
+
+        if (audioError) {
+          throw new Error(
+            `Ошибка загрузки трека ${index + 1}: ${audioError.message}`
+          )
+        }
+
+        uploadedPaths.push(audioPath)
+        audioPaths.push(audioPath)
+      }
+
+      // 3. Сохраняем информацию о релизе
       const { data: savedRelease, error: releaseError } = await supabase
         .from('releases')
         .insert({
@@ -247,16 +288,10 @@ export default function App() {
         .single()
 
       if (releaseError) {
-        await supabase.storage
-          .from('release-files')
-          .remove([coverPath])
-
-        uploadedCoverPath = null
-
-        alert('Ошибка сохранения релиза: ' + releaseError.message)
-        return
+        throw new Error('Ошибка сохранения релиза: ' + releaseError.message)
       }
 
+      // 4. Сохраняем треки вместе с путями к аудио
       const trackRows = tracks.map((track, index) => ({
         release_id: savedRelease.id,
         track_number: index + 1,
@@ -265,7 +300,8 @@ export default function App() {
         lyricists: track.authors,
         composer: track.composer,
         version: track.version,
-        isrc: track.isrc || null
+        isrc: track.isrc || null,
+        audio_path: audioPaths[index]
       }))
 
       const { error: tracksError } = await supabase
@@ -278,16 +314,10 @@ export default function App() {
           .delete()
           .eq('id', savedRelease.id)
 
-        await supabase.storage
-          .from('release-files')
-          .remove([coverPath])
-
-        uploadedCoverPath = null
-
-        alert('Ошибка сохранения треков: ' + tracksError.message)
-        return
+        throw new Error('Ошибка сохранения треков: ' + tracksError.message)
       }
 
+      // 5. Обновляем интерфейс
       setReleases(current => [
         {
           title,
@@ -307,15 +337,21 @@ export default function App() {
       setShowForm(false)
       setTab('Релизы')
 
-      uploadedCoverPath = null
+      // Файлы успешно сохранены — больше не удаляем их
+      uploadedPaths.length = 0
 
-      alert('Релиз, треки и обложка успешно сохранены!')
+      alert('Релиз, обложка и аудиофайлы успешно сохранены!')
 
     } catch (error: any) {
-      if (uploadedCoverPath) {
-        await supabase.storage
+      // Удаляем загруженные файлы при ошибке
+      if (uploadedPaths.length > 0) {
+        const { error: cleanupError } = await supabase.storage
           .from('release-files')
-          .remove([uploadedCoverPath])
+          .remove(uploadedPaths)
+
+        if (cleanupError) {
+          console.error('Ошибка очистки файлов:', cleanupError.message)
+        }
       }
 
       alert('Произошла ошибка: ' + (error.message || error))
