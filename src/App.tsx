@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import {
@@ -38,102 +39,11 @@ const newTrack = (): Track => ({
 })
 
 export default function App() {
-    const [session, setSession] = useState<any>(null)
+  const [session, setSession] = useState<any>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [authLoading, setAuthLoading] = useState(true)
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setAuthLoading(false)
-    })
-    useEffect(() => {
-  if (!session) return
-
-  async function loadReleases() {
-    const { data, error } = await supabase
-      .from('releases')
-      .select('*, tracks(*)')
-      .eq('user_id', session.user.id)
-      .order('created_at', { ascending: false })
-
-    if (error) {
-      alert('Ошибка загрузки релизов: ' + error.message)
-      return
-    }
-
-    const loadedReleases: Release[] = (data || []).map((release: any) => ({
-      title: release.title,
-      artist: release.artist,
-      type: release.release_type,
-      genre: release.genre || '',
-      language: release.language || '',
-      date: release.release_date || '',
-      coverName: release.cover_path || '',
-      status: release.status,
-      tracks: (release.tracks || []).map((track: any) => ({
-        title: track.title,
-        artist: track.artist || '',
-        authors: track.lyricists || '',
-        composer: track.composer || '',
-        version: track.version || 'Clean',
-        isrc: track.isrc || '',
-        audio: null
-      }))
-    }))
-
-    setReleases(loadedReleases)
-  }
-
-  loadReleases()
-}, [session])
-
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => setSession(session)
-    )
-
-    return () => listener.subscription.unsubscribe()
-  }, [])
-
-  async function signIn() {
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password
-    })
-    if (error) alert(error.message)
-  }
-
-  
-async function signUp() {
-  const cleanEmail = email.trim()
-
-  console.log('EMAIL:', cleanEmail)
-  console.log('PASSWORD EXISTS:', Boolean(password))
-
-  if (!cleanEmail || !password) {
-    alert('Заполни email и пароль')
-    return
-  }
-
-  const { data, error } = await supabase.auth.signUp({
-    email: cleanEmail,
-    password
-  })
-
-  console.log('SIGNUP DATA:', data)
-  console.log('SIGNUP ERROR:', error)
-
-  if (error) {
-    alert(error.message)
-  } else {
-    alert('Регистрация отправлена. Проверь почту.')
-  }
-}
-
-  async function signOut() {
-    await supabase.auth.signOut()
-  }
   const [tab, setTab] = useState('Главная')
   const [releases, setReleases] = useState<Release[]>([])
   const [showForm, setShowForm] = useState(false)
@@ -147,6 +57,96 @@ async function signUp() {
   const [cover, setCover] = useState<File | null>(null)
   const [tracks, setTracks] = useState<Track[]>([newTrack()])
 
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session)
+      setAuthLoading(false)
+    })
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => setSession(session)
+    )
+
+    return () => listener.subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (!session) {
+      setReleases([])
+      return
+    }
+
+    async function loadReleases() {
+      const { data, error } = await supabase
+        .from('releases')
+        .select('*, tracks(*)')
+        .eq('user_id', session.user.id)
+        .order('created_at', { ascending: false })
+
+      if (error) {
+        alert('Ошибка загрузки релизов: ' + error.message)
+        return
+      }
+
+      const loadedReleases: Release[] = (data || []).map((release: any) => ({
+        title: release.title,
+        artist: release.artist,
+        type: release.release_type,
+        genre: release.genre || '',
+        language: release.language || '',
+        date: release.release_date || '',
+        coverName: release.cover_path || '',
+        status: release.status,
+        tracks: (release.tracks || []).map((track: any) => ({
+          title: track.title,
+          artist: track.artist || '',
+          authors: track.lyricists || '',
+          composer: track.composer || '',
+          version: track.version || 'Clean',
+          isrc: track.isrc || '',
+          audio: null
+        }))
+      }))
+
+      setReleases(loadedReleases)
+    }
+
+    loadReleases()
+  }, [session])
+
+  async function signIn() {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password
+    })
+
+    if (error) alert(error.message)
+  }
+
+  async function signUp() {
+    const cleanEmail = email.trim()
+
+    if (!cleanEmail || !password) {
+      alert('Заполни email и пароль')
+      return
+    }
+
+    const { error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password
+    })
+
+    if (error) {
+      alert(error.message)
+    } else {
+      alert('Регистрация отправлена. Проверь почту.')
+    }
+  }
+
+  async function signOut() {
+    await supabase.auth.signOut()
+  }
+
   const tabs = [
     { name: 'Главная', icon: BarChart3 },
     { name: 'Релизы', icon: Disc3 },
@@ -154,7 +154,11 @@ async function signUp() {
     { name: 'Профиль', icon: User },
   ]
 
-  function updateTrack(index: number, field: keyof Track, value: string | File | null) {
+  function updateTrack(
+    index: number,
+    field: keyof Track,
+    value: string | File | null
+  ) {
     setTracks(current =>
       current.map((track, i) =>
         i === index ? { ...track, [field]: value } : track
@@ -174,85 +178,90 @@ async function signUp() {
   }
 
   async function addRelease() {
-  if (!title.trim() || !artist.trim()) {
-    alert('Заполни название релиза и имя артиста')
-    return
-  }
-
-  if (!cover) {
-    alert('Добавь обложку релиза')
-    return
-  }
-
-  if (tracks.some(track => !track.title.trim() || !track.audio)) {
-    alert('У каждого трека должны быть название и аудиофайл')
-    return
-  }
-
-  const { data: savedRelease, error: releaseError } = await supabase
-    .from('releases')
-    .insert({
-      user_id: session.user.id,
-      title,
-      artist,
-      release_type: type,
-      genre,
-      language,
-      release_date: date || null,
-      status: 'Черновик'
-    })
-    .select()
-    .single()
-
-  if (releaseError) {
-    alert('Ошибка сохранения релиза: ' + releaseError.message)
-    return
-  }
-
-  const trackRows = tracks.map((track, index) => ({
-    release_id: savedRelease.id,
-    track_number: index + 1,
-    title: track.title,
-    artist: track.artist,
-    lyricists: track.authors,
-    composer: track.composer,
-    version: track.version,
-    isrc: track.isrc || null
-  }))
-
-  const { error: tracksError } = await supabase
-    .from('tracks')
-    .insert(trackRows)
-
-  if (tracksError) {
-    await supabase.from('releases').delete().eq('id', savedRelease.id)
-    alert('Ошибка сохранения треков: ' + tracksError.message)
-    return
-  }
-
-  setReleases(current => [
-    ...current,
-    {
-      title,
-      artist,
-      type,
-      genre,
-      language,
-      date,
-      coverName: cover.name,
-      tracks,
-      status: 'Черновик'
+    if (!session) {
+      alert('Сначала войди в аккаунт')
+      return
     }
-  ])
 
-  resetForm()
-  setShowForm(false)
-  setTab('Релизы')
+    if (!title.trim() || !artist.trim()) {
+      alert('Заполни название релиза и имя артиста')
+      return
+    }
 
-  alert('Релиз и треки сохранены в базе данных!')
-}
+    if (!cover) {
+      alert('Добавь обложку релиза')
+      return
+    }
 
-    if (authLoading) {
+    if (tracks.some(track => !track.title.trim() || !track.audio)) {
+      alert('У каждого трека должны быть название и аудиофайл')
+      return
+    }
+
+    const { data: savedRelease, error: releaseError } = await supabase
+      .from('releases')
+      .insert({
+        user_id: session.user.id,
+        title,
+        artist,
+        release_type: type,
+        genre,
+        language,
+        release_date: date || null,
+        status: 'Черновик'
+      })
+      .select()
+      .single()
+
+    if (releaseError) {
+      alert('Ошибка сохранения релиза: ' + releaseError.message)
+      return
+    }
+
+    const trackRows = tracks.map((track, index) => ({
+      release_id: savedRelease.id,
+      track_number: index + 1,
+      title: track.title,
+      artist: track.artist,
+      lyricists: track.authors,
+      composer: track.composer,
+      version: track.version,
+      isrc: track.isrc || null
+    }))
+
+    const { error: tracksError } = await supabase
+      .from('tracks')
+      .insert(trackRows)
+
+    if (tracksError) {
+      await supabase.from('releases').delete().eq('id', savedRelease.id)
+      alert('Ошибка сохранения треков: ' + tracksError.message)
+      return
+    }
+
+    setReleases(current => [
+      {
+        title,
+        artist,
+        type,
+        genre,
+        language,
+        date,
+        coverName: cover.name,
+        tracks,
+        status: 'Черновик'
+      },
+      ...current
+    ])
+
+    resetForm()
+    setShowForm(false)
+    setTab('Релизы')
+
+    alert('Релиз и треки сохранены в базе данных!')
+  }
+
+  if (authLoading) {
     return <div className="app">Загрузка...</div>
   }
 
@@ -289,7 +298,9 @@ async function signUp() {
         </main>
       </div>
     )
-  }return (
+  }
+
+  return (
     <div className="app">
       <header className="top">
         <div className="brand">
@@ -345,7 +356,7 @@ async function signUp() {
                   <b>Здесь пока тихо</b>
                   <p>Создай свой первый релиз.</p>
                 </div>
-              ) : releases.slice(-3).map((release, i) => (
+              ) : releases.slice(0, 3).map((release, i) => (
                 <div className="release" key={i}>
                   <div className="cover"><Music /></div>
                   <div className="release-info">
@@ -405,12 +416,18 @@ async function signUp() {
             ) : (
               <div className="form">
                 <label>Название релиза *</label>
-                <input value={title} onChange={e => setTitle(e.target.value)}
-                  placeholder="Название песни или альбома" />
+                <input
+                  value={title}
+                  onChange={e => setTitle(e.target.value)}
+                  placeholder="Название песни или альбома"
+                />
 
                 <label>Имя артиста *</label>
-                <input value={artist} onChange={e => setArtist(e.target.value)}
-                  placeholder="Сценическое имя" />
+                <input
+                  value={artist}
+                  onChange={e => setArtist(e.target.value)}
+                  placeholder="Сценическое имя"
+                />
 
                 <label>Тип релиза</label>
                 <select value={type} onChange={e => setType(e.target.value)}>
@@ -420,8 +437,11 @@ async function signUp() {
                 </select>
 
                 <label>Жанр</label>
-                <input value={genre} onChange={e => setGenre(e.target.value)}
-                  placeholder="Pop, Hip-Hop, Electronic..." />
+                <input
+                  value={genre}
+                  onChange={e => setGenre(e.target.value)}
+                  placeholder="Pop, Hip-Hop, Electronic..."
+                />
 
                 <label>Язык релиза</label>
                 <select value={language} onChange={e => setLanguage(e.target.value)}>
@@ -434,15 +454,21 @@ async function signUp() {
                 </select>
 
                 <label>Дата выхода</label>
-                <input type="date" value={date}
-                  onChange={e => setDate(e.target.value)} />
+                <input
+                  type="date"
+                  value={date}
+                  onChange={e => setDate(e.target.value)}
+                />
 
                 <label>Обложка релиза *</label>
                 <div className="file-upload">
                   <Upload size={22} />
                   <span>{cover ? cover.name : 'Выбрать обложку JPG или PNG'}</span>
-                  <input type="file" accept="image/jpeg,image/png"
-                    onChange={e => setCover(e.target.files?.[0] || null)} />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    onChange={e => setCover(e.target.files?.[0] || null)}
+                  />
                 </div>
 
                 <div className="section-title">
@@ -454,59 +480,78 @@ async function signUp() {
                     <div className="section-title">
                       <h2>Трек {index + 1}</h2>
                       {tracks.length > 1 && (
-                        <button className="link" onClick={() =>
-                          setTracks(current => current.filter((_, i) => i !== index))
-                        }>
+                        <button
+                          className="link"
+                          onClick={() =>
+                            setTracks(current => current.filter((_, i) => i !== index))
+                          }
+                        >
                           <X size={16} /> Удалить
                         </button>
                       )}
                     </div>
 
                     <label>Название трека *</label>
-                    <input value={track.title}
+                    <input
+                      value={track.title}
                       onChange={e => updateTrack(index, 'title', e.target.value)}
-                      placeholder="Название композиции" />
+                      placeholder="Название композиции"
+                    />
 
                     <label>Исполнитель</label>
-                    <input value={track.artist}
+                    <input
+                      value={track.artist}
                       onChange={e => updateTrack(index, 'artist', e.target.value)}
-                      placeholder="Имя исполнителя" />
+                      placeholder="Имя исполнителя"
+                    />
 
                     <label>Авторы текста</label>
-                    <input value={track.authors}
+                    <input
+                      value={track.authors}
                       onChange={e => updateTrack(index, 'authors', e.target.value)}
-                      placeholder="Авторы текста" />
+                      placeholder="Авторы текста"
+                    />
 
                     <label>Композитор</label>
-                    <input value={track.composer}
+                    <input
+                      value={track.composer}
                       onChange={e => updateTrack(index, 'composer', e.target.value)}
-                      placeholder="Автор музыки" />
+                      placeholder="Автор музыки"
+                    />
 
                     <label>Версия трека</label>
-                    <select value={track.version}
-                      onChange={e => updateTrack(index, 'version', e.target.value)}>
+                    <select
+                      value={track.version}
+                      onChange={e => updateTrack(index, 'version', e.target.value)}
+                    >
                       <option value="Clean">Clean</option>
                       <option value="Explicit">Explicit</option>
                     </select>
 
                     <label>ISRC (если уже есть)</label>
-                    <input value={track.isrc}
+                    <input
+                      value={track.isrc}
                       onChange={e => updateTrack(index, 'isrc', e.target.value)}
-                      placeholder="Код ISRC" />
+                      placeholder="Код ISRC"
+                    />
 
                     <label>Аудиофайл трека *</label>
                     <div className="file-upload">
                       <FileAudio size={22} />
                       <span>{track.audio ? track.audio.name : 'Выбрать WAV или FLAC'}</span>
-                      <input type="file" accept=".wav,.flac,audio/wav,audio/flac"
-                        onChange={e => updateTrack(index, 'audio', e.target.files?.[0] || null)} />
+                      <input
+                        type="file"
+                        accept=".wav,.flac,audio/wav,audio/flac"
+                        onChange={e => updateTrack(index, 'audio', e.target.files?.[0] || null)}
+                      />
                     </div>
                   </div>
                 ))}
 
-                <button className="secondary" onClick={() =>
-                  setTracks(current => [...current, newTrack()])
-                }>
+                <button
+                  className="secondary"
+                  onClick={() => setTracks(current => [...current, newTrack()])}
+                >
                   <Plus size={18} /> Добавить ещё трек
                 </button>
 
@@ -533,6 +578,9 @@ async function signUp() {
               <div className="avatar large">A</div>
               <b>Мой профиль</b>
               <p className="muted">Настрой данные артиста и информацию о себе.</p>
+              <button className="secondary" onClick={signOut}>
+                Выйти из аккаунта
+              </button>
             </div>
           </section>
         )}
@@ -540,12 +588,14 @@ async function signUp() {
 
       <nav className="bottom">
         {tabs.map(({ name, icon: Icon }) => (
-          <button key={name}
+          <button
+            key={name}
             className={tab === name ? 'active' : ''}
             onClick={() => {
               setTab(name)
               if (name !== 'Загрузка') setShowForm(false)
-            }}>
+            }}
+          >
             <Icon size={21} />
             <small>{name}</small>
           </button>
