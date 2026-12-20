@@ -43,6 +43,7 @@ export default function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [authLoading, setAuthLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
 
   const [tab, setTab] = useState('Главная')
   const [releases, setReleases] = useState<Release[]>([])
@@ -178,6 +179,8 @@ export default function App() {
   }
 
   async function addRelease() {
+    if (saving) return
+
     if (!session) {
       alert('Сначала войди в аккаунт')
       return
@@ -193,72 +196,133 @@ export default function App() {
       return
     }
 
+    if (!['image/jpeg', 'image/png'].includes(cover.type)) {
+      alert('Обложка должна быть в формате JPG или PNG')
+      return
+    }
+
     if (tracks.some(track => !track.title.trim() || !track.audio)) {
       alert('У каждого трека должны быть название и аудиофайл')
       return
     }
 
-    const { data: savedRelease, error: releaseError } = await supabase
-      .from('releases')
-      .insert({
-        user_id: session.user.id,
-        title,
-        artist,
-        release_type: type,
-        genre,
-        language,
-        release_date: date || null,
-        status: 'Черновик'
-      })
-      .select()
-      .single()
+    setSaving(true)
 
-    if (releaseError) {
-      alert('Ошибка сохранения релиза: ' + releaseError.message)
-      return
+    let uploadedCoverPath: string | null = null
+
+    try {
+      const extension = cover.type === 'image/png' ? 'png' : 'jpg'
+
+      const coverPath =
+        `${session.user.id}/covers/cover-${Date.now()}.${extension}`
+
+      const { error: uploadError } = await supabase.storage
+        .from('release-files')
+        .upload(coverPath, cover, {
+          contentType: cover.type,
+          upsert: false
+        })
+
+      if (uploadError) {
+        alert('Ошибка загрузки обложки: ' + uploadError.message)
+        return
+      }
+
+      uploadedCoverPath = coverPath
+
+      const { data: savedRelease, error: releaseError } = await supabase
+        .from('releases')
+        .insert({
+          user_id: session.user.id,
+          title,
+          artist,
+          release_type: type,
+          genre,
+          language,
+          release_date: date || null,
+          cover_path: coverPath,
+          status: 'Черновик'
+        })
+        .select()
+        .single()
+
+      if (releaseError) {
+        await supabase.storage
+          .from('release-files')
+          .remove([coverPath])
+
+        uploadedCoverPath = null
+
+        alert('Ошибка сохранения релиза: ' + releaseError.message)
+        return
+      }
+
+      const trackRows = tracks.map((track, index) => ({
+        release_id: savedRelease.id,
+        track_number: index + 1,
+        title: track.title,
+        artist: track.artist,
+        lyricists: track.authors,
+        composer: track.composer,
+        version: track.version,
+        isrc: track.isrc || null
+      }))
+
+      const { error: tracksError } = await supabase
+        .from('tracks')
+        .insert(trackRows)
+
+      if (tracksError) {
+        await supabase
+          .from('releases')
+          .delete()
+          .eq('id', savedRelease.id)
+
+        await supabase.storage
+          .from('release-files')
+          .remove([coverPath])
+
+        uploadedCoverPath = null
+
+        alert('Ошибка сохранения треков: ' + tracksError.message)
+        return
+      }
+
+      setReleases(current => [
+        {
+          title,
+          artist,
+          type,
+          genre,
+          language,
+          date,
+          coverName: coverPath,
+          tracks,
+          status: 'Черновик'
+        },
+        ...current
+      ])
+
+      resetForm()
+      setShowForm(false)
+      setTab('Релизы')
+
+      uploadedCoverPath = null
+
+      alert('Релиз, треки и обложка успешно сохранены!')
+
+    } catch (error: any) {
+      if (uploadedCoverPath) {
+        await supabase.storage
+          .from('release-files')
+          .remove([uploadedCoverPath])
+      }
+
+      alert('Произошла ошибка: ' + (error.message || error))
+
+    } finally {
+      setSaving(false)
     }
-
-    const trackRows = tracks.map((track, index) => ({
-      release_id: savedRelease.id,
-      track_number: index + 1,
-      title: track.title,
-      artist: track.artist,
-      lyricists: track.authors,
-      composer: track.composer,
-      version: track.version,
-      isrc: track.isrc || null
-    }))
-
-    const { error: tracksError } = await supabase
-      .from('tracks')
-      .insert(trackRows)
-
-    if (tracksError) {
-      await supabase.from('releases').delete().eq('id', savedRelease.id)
-      alert('Ошибка сохранения треков: ' + tracksError.message)
-      return
-    }
-
-    setReleases(current => [
-      {
-        title,
-        artist,
-        type,
-        genre,
-        language,
-        date,
-        coverName: cover.name,
-        tracks,
-        status: 'Черновик'
-      },
-      ...current
-    ])
-
-    resetForm()
-    setShowForm(false)
-    setTab('Релизы')
-
-    alert('Релиз и треки сохранены в базе данных!')
   }
 
   if (authLoading) {
@@ -555,14 +619,22 @@ export default function App() {
                   <Plus size={18} /> Добавить ещё трек
                 </button>
 
-                <button className="primary" onClick={addRelease}>
-                  Сохранить черновик
+                <button
+                  className="primary"
+                  onClick={addRelease}
+                  disabled={saving}
+                >
+                  {saving ? 'Загрузка и сохранение...' : 'Сохранить черновик'}
                 </button>
 
-                <button className="link" onClick={() => {
-                  resetForm()
-                  setShowForm(false)
-                }}>
+                <button
+                  className="link"
+                  disabled={saving}
+                  onClick={() => {
+                    resetForm()
+                    setShowForm(false)
+                  }}
+                >
                   Отмена
                 </button>
               </div>
