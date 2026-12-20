@@ -1,21 +1,34 @@
 import { useState } from 'react'
 import {
   Music, Upload, Disc3, BarChart3, User,
-  Plus, ChevronRight
+  Plus, ChevronRight, Image, FileAudio, X
 } from 'lucide-react'
 
 type Release = {
   title: string
   artist: string
+  type: string
+  genre: string
+  language: string
+  date: string
+  coverName: string
+  audioName: string
   status: string
 }
 
 export default function App() {
   const [tab, setTab] = useState('Главная')
   const [releases, setReleases] = useState<Release[]>([])
+  const [showForm, setShowForm] = useState(false)
+
   const [title, setTitle] = useState('')
   const [artist, setArtist] = useState('')
-  const [showForm, setShowForm] = useState(false)
+  const [type, setType] = useState('Сингл')
+  const [genre, setGenre] = useState('')
+  const [language, setLanguage] = useState('Русский')
+  const [date, setDate] = useState('')
+  const [cover, setCover] = useState<File | null>(null)
+  const [audio, setAudio] = useState<File | null>(null)
 
   const tabs = [
     { name: 'Главная', icon: BarChart3 },
@@ -24,16 +37,44 @@ export default function App() {
     { name: 'Профиль', icon: User },
   ]
 
+  function resetForm() {
+    setTitle('')
+    setArtist('')
+    setType('Сингл')
+    setGenre('')
+    setLanguage('Русский')
+    setDate('')
+    setCover(null)
+    setAudio(null)
+  }
+
   function addRelease() {
-    if (!title.trim() || !artist.trim()) return
+    if (!title.trim() || !artist.trim()) {
+      alert('Заполни название релиза и имя артиста')
+      return
+    }
+
+    if (!cover || !audio) {
+      alert('Добавь обложку и аудиофайл')
+      return
+    }
 
     setReleases([
       ...releases,
-      { title, artist, status: 'Черновик' }
+      {
+        title,
+        artist,
+        type,
+        genre,
+        language,
+        date,
+        coverName: cover.name,
+        audioName: audio.name,
+        status: 'Черновик'
+      }
     ])
 
-    setTitle('')
-    setArtist('')
+    resetForm()
     setShowForm(false)
     setTab('Релизы')
   }
@@ -125,7 +166,8 @@ export default function App() {
                 <div className="cover"><Music /></div>
                 <div className="release-info">
                   <b>{r.title}</b>
-                  <small>{r.artist}</small>
+                  <small>{r.artist} · {r.type}</small>
+                  <small>{r.genre || 'Жанр не указан'}</small>
                 </div>
                 <span className="draft">{r.status}</span>
               </div>
@@ -143,31 +185,105 @@ export default function App() {
         {tab === 'Загрузка' && (
           <section>
             <span className="eyebrow">НОВЫЙ ПРОЕКТ</span>
-            <h1>Новый релиз</h1>
-            <p className="muted">Начни с основной информации о своей музыке.</p>
+            <h1>Создание релиза</h1>
+            <p className="muted">Заполни информацию о музыке и добавь файлы.</p>
 
-            {!showForm && (
+            {!showForm ? (
               <button className="primary" onClick={() => setShowForm(true)}>
                 <Plus /> Создать релиз
               </button>
-            )}
-
-            {showForm && (
+            ) : (
               <div className="form">
-                <label>Название релиза</label>
+                <label>Название релиза *</label>
                 <input
                   value={title}
                   onChange={e => setTitle(e.target.value)}
                   placeholder="Название песни или альбома"
                 />
-                <label>Имя артиста</label>
+
+                <label>Имя артиста *</label>
                 <input
                   value={artist}
                   onChange={e => setArtist(e.target.value)}
-                  placeholder="Твоё сценическое имя"
+                  placeholder="Сценическое имя"
                 />
+
+                <label>Тип релиза</label>
+                <select value={type} onChange={e => setType(e.target.value)}>
+                  <option>Сингл</option>
+                  <option>EP</option>
+                  <option>Альбом</option>
+                </select>
+
+                <label>Жанр</label>
+                <input
+                  value={genre}
+                  onChange={e => setGenre(e.target.value)}
+                  placeholder="Например, Pop, Hip-Hop, Electronic"
+                />
+
+                <label>Язык релиза</label>
+                <select value={language} onChange={e => setLanguage(e.target.value)}>
+                  <option>Русский</option>
+                  <option>Английский</option>
+                  <option>Испанский</option>
+                  <option>Французский</option>
+                  <option>Другой</option>
+                  <option>Инструментальный</option>
+                </select>
+
+                <label>Дата выхода</label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={e => setDate(e.target.value)}
+                />
+
+                <label><Image size={16} /> Обложка релиза *</label>
+                <label className="file-upload">
+                  <Upload size={22} />
+                  <span>{cover ? cover.name : 'Выбрать обложку'}</span>
+                  <small>JPG или PNG</small>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    onChange={e => setCover(e.target.files?.[0] || null)}
+                  />
+                </label>
+
+                {cover && (
+                  <button className="link" onClick={() => setCover(null)}>
+                    <X size={15} /> Удалить обложку
+                  </button>
+                )}
+
+                <label><FileAudio size={16} /> Аудиофайл *</label>
+                <label className="file-upload">
+                  <Upload size={22} />
+                  <span>{audio ? audio.name : 'Выбрать аудиофайл'}</span>
+                  <small>WAV или FLAC</small>
+                  <input
+                    type="file"
+                    accept=".wav,.flac,audio/wav,audio/flac"
+                    onChange={e => setAudio(e.target.files?.[0] || null)}
+                  />
+                </label>
+
+                {audio && (
+                  <button className="link" onClick={() => setAudio(null)}>
+                    <X size={15} /> Удалить аудио
+                  </button>
+                )}
+
                 <button className="primary" onClick={addRelease}>
                   Сохранить черновик
+                </button>
+
+                <button className="link" onClick={() => {
+                  resetForm()
+                  setShowForm(false)
+                }}>
+                  Отмена
                 </button>
               </div>
             )}
